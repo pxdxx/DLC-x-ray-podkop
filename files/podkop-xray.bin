@@ -1,0 +1,35 @@
+#!/bin/sh
+# Checks every server that podkop sends through xray.
+
+PORTS="/tmp/podkop-xray/ports"
+URL="https://www.gstatic.com/generate_204"
+
+case "$1" in
+test) ;;
+log)
+    logread | grep -iE 'xray' | tail -n 40
+    exit
+    ;;
+uninstall)
+    exec sh /usr/lib/podkop/podkop_xray_uninstall.sh
+    ;;
+*)
+    echo "Usage: podkop-xray test | log | uninstall"
+    exit 1
+    ;;
+esac
+
+if [ ! -s "$PORTS" ]; then
+    echo "No links go through xray. Is podkop running?"
+    exit 1
+fi
+
+ok=0
+while read -r port host type; do
+    result=$(curl -s -o /dev/null -m 12 -w '%{http_code} %{time_total}' -x "socks5h://127.0.0.1:$port" "$URL" < /dev/null)
+    case "$result" in
+    204*) echo "OK    $host ($type) port $port, ${result#* } s"; ok=$((ok + 1)) ;;
+    *) echo "FAIL  $host ($type) port $port" ;;
+    esac
+done < "$PORTS"
+[ "$ok" -gt 0 ]

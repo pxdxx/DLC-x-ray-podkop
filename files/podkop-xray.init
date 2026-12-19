@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+# Started and stopped by podkop. Do not enable it at boot.
+
+USE_PROCD=1
+CONFIG="/tmp/podkop-xray/config.json"
+
+start_service() {
+    [ -f "$CONFIG" ] || return 1
+    procd_open_instance
+    procd_set_param command /usr/bin/xray run -c "$CONFIG"
+    procd_set_param limits nofile="65536 65536"
+    procd_set_param stdout 1
+    procd_set_param stderr 1
+    procd_set_param respawn
+    procd_close_instance
+}
