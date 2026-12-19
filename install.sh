@@ -144,6 +144,11 @@ cat "$WORK/facade.sh" > "$FACADE" && cat "$WORK/podkop" > "$BIN" || {
     die "patching failed, originals restored"
 }
 [ "$ui" = 1 ] && cat "$WORK/main.js" > "$UI"
+# LuCI versions its scripts by the time of the package database: a new time makes
+# browsers load the changed dashboard instead of their cached copy
+for f in /lib/apk/db/installed /usr/lib/opkg/status; do
+    [ -f "$ROOT$f" ] && touch "$ROOT$f"
+done
 
 echo "Installed. Undo: podkop-xray uninstall"
 [ -n "$ROOT" ] && exit 0

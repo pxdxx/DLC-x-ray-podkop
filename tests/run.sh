@@ -42,8 +42,10 @@ test_install() {
     tree a
     sh "$P/install.sh" > /dev/null || fail install
     cp "$ROOT/usr/bin/podkop" "$TMP/first"
+    local st="$ROOT/usr/lib/opkg/status"; mkdir -p "$(dirname "$st")"; echo pkg > "$st"; touch -d 2020-01-01 "$st"
     sh "$P/install.sh" > /dev/null || fail "second install"
     cmp "$TMP/first" "$ROOT/usr/bin/podkop" || fail "second install changed the result"
+    [ "$(date -r "$st" +%Y)" != 2020 ] && [ "$(cat "$st")" = pkg ] || fail "LuCI cache version"
     local f; for f in "$ROOT/usr/bin/podkop" "$ROOT"/usr/lib/podkop/*.sh "$P"/files/* "$P"/*.sh; do bash -n "$f" || fail "syntax $f"; done
     local n; for n in -1 0 1; do check_ui "$n"; done
     sh "$P/uninstall.sh" > /dev/null || fail uninstall
