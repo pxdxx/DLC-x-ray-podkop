@@ -191,6 +191,17 @@ px_start() {
     "$PX_SERVICE" start
 }
 
+# For the dashboard: 1 running, 0 stopped, -1 not needed (no links for xray)
+px_status() {
+    if [ ! -e "$PX_DIR/1.out" ]; then
+        echo -1
+    elif pgrep -f "$PX_CONFIG" > /dev/null; then
+        echo 1
+    else
+        echo 0
+    fi
+}
+
 px_stop() {
     # procd complains on stderr when the service was not running
     [ -x "$PX_SERVICE" ] && "$PX_SERVICE" stop 2> /dev/null

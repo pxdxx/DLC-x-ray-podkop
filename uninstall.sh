@@ -4,6 +4,7 @@
 ROOT="${ROOT:-}"
 BIN="$ROOT/usr/bin/podkop"
 FACADE="$ROOT/usr/lib/podkop/sing_box_config_facade.sh"
+UI="$ROOT/www/luci-static/resources/view/podkop/main.js"
 BACKUP="$ROOT/usr/lib/podkop-xray-backup"
 
 [ -z "$ROOT" ] && /etc/init.d/podkop stop
@@ -14,7 +15,10 @@ if grep -q 'podkop_xray.sh' "$BIN"; then
         echo "ERROR: no backup in $BACKUP, reinstall podkop instead" >&2
         exit 1
     }
-    cp -p "$BACKUP/podkop" "$BIN" && cp -p "$BACKUP/facade.sh" "$FACADE" || exit 1
+    cat "$BACKUP/podkop" > "$BIN" && cat "$BACKUP/facade.sh" > "$FACADE" || exit 1
+fi
+if [ -f "$BACKUP/main.js" ] && grep -q singbox.data.xray "$UI" 2> /dev/null; then
+    cat "$BACKUP/main.js" > "$UI"
 fi
 
 rm -f "$ROOT/usr/lib/podkop/podkop_xray.sh" "$ROOT/usr/lib/podkop/podkop_xray_uninstall.sh" "$ROOT/etc/init.d/podkop-xray" "$ROOT/usr/bin/podkop-xray"

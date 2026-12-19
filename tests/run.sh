@@ -9,16 +9,45 @@ fail() { echo "FAIL: $*"; exit 1; }
 tree() {
     export ROOT="$TMP/$1"
     mkdir -p "$ROOT/usr/bin" "$ROOT/usr/lib/podkop" "$ROOT/etc/init.d"
+    UI="$ROOT/www/luci-static/resources/view/podkop/main.js"; mkdir -p "$(dirname "$UI")"; cp "$SRC/main.js" "$UI"
     cp "$SRC/podkop.bin" "$ROOT/usr/bin/podkop"
     local f; for f in "$SRC"/*.sh.lib; do cp "$f" "$ROOT/usr/lib/podkop/$(basename "$f" .lib)"; done
+}
+
+# The real status function of podkop feeds the real widget code
+check_ui() {
+    local json
+    json=$(
+        pgrep() { :; }; sing-box() { echo "sing-box version 1"; }; uci() { :; }; 
+        eval "px_status() { echo $1; }"
+        eval "$(sed -n '/^get_sing_box_status()/,/^}/p' "$ROOT/usr/bin/podkop")"; get_sing_box_status
+    )
+    node - "$UI" "$json" "$1" <<'EOF' || fail "dashboard, xray=$1"
+const [, , file, json, want] = process.argv, src = require("fs").readFileSync(file, "utf8");
+new Function(src);
+const fn = (n) => { const i = src.indexOf("async function " + n + "("); return src.slice(i, src.indexOf("\n}\n", i) + 3); };
+let state, items;
+const ok = (data) => async () => ({ success: true, data });
+const run = new Function("store", "PodkopShellMethods", "logger", "document", "renderWidget", "_",
+  fn("fetchServicesInfo") + fn("renderServicesInfoWidget") + "return async () => { await fetchServicesInfo(); await renderServicesInfoWidget(); }");
+run({ set: (s) => (state = s), get: () => state }, { getStatus: ok({ enabled: 1 }), getSingBoxStatus: ok(JSON.parse(json)) },
+  { debug() {} }, { getElementById: () => ({ replaceChildren() {} }) }, (w) => (items = w.items), (s) => s)().then(() => {
+  const exp = { 1: "\u2714 Running", 0: "\u2718 Stopped", "-1": "\u2014" }[want];
+  if (items.length !== 3 || items[2].key !== "Xray" || items[2].value !== exp || items[1].key !== "Sing-box") { console.error(items); process.exit(1); }
+});
+EOF
 }
 
 test_install() {
     tree a
     sh "$P/install.sh" > /dev/null || fail install
-    sh "$P/install.sh" | grep -q 'already patched' || fail "second install"
+    cp "$ROOT/usr/bin/podkop" "$TMP/first"
+    sh "$P/install.sh" > /dev/null || fail "second install"
+    cmp "$TMP/first" "$ROOT/usr/bin/podkop" || fail "second install changed the result"
     local f; for f in "$ROOT/usr/bin/podkop" "$ROOT"/usr/lib/podkop/*.sh "$P"/files/* "$P"/*.sh; do bash -n "$f" || fail "syntax $f"; done
+    local n; for n in -1 0 1; do check_ui "$n"; done
     sh "$P/uninstall.sh" > /dev/null || fail uninstall
+    cmp "$SRC/main.js" "$UI" || fail "dashboard not restored"
     cmp "$SRC/podkop.bin" "$ROOT/usr/bin/podkop" &&
         cmp "$SRC/sing_box_config_facade.sh.lib" "$ROOT/usr/lib/podkop/sing_box_config_facade.sh" || fail "not restored"
 }
@@ -29,6 +58,26 @@ test_unknown_version() {
     sh "$P/install.sh" > /dev/null 2>&1 && fail "unknown version accepted"
     cmp "$TMP/before" "$ROOT/usr/bin/podkop" || fail "unknown version changed"
     [ ! -e "$ROOT/usr/lib/podkop/podkop_xray.sh" ] || fail "files left behind"
+}
+# V1: a folder with an older release to update from
+test_update() {
+    [ -n "${V1:-}" ] || return 0
+    tree d
+    sh "$V1/install.sh" > /dev/null || fail "old install"
+    sh "$P/install.sh" > /dev/null || fail update
+    check_ui 1
+    sh "$P/uninstall.sh" > /dev/null || fail uninstall
+    cmp "$SRC/podkop.bin" "$ROOT/usr/bin/podkop" && cmp "$SRC/main.js" "$UI" || fail "not restored after update"
+}
+# Another dashboard version: no Xray row, the rest is installed
+test_unknown_ui() {
+    tree e
+    sed -i 's/podkop: podkop.data.enabled }/podkop: 1 }/' "$UI"; cp "$UI" "$TMP/ui"
+    sh "$P/install.sh" 2> /dev/null | grep -q WARNING || fail "no dashboard warning"
+    cmp "$TMP/ui" "$UI" || fail "unknown dashboard changed"
+    grep -q px_start "$ROOT/usr/bin/podkop" || fail "podkop not patched"
+    grep -q 'px_status' "$ROOT/usr/bin/podkop" && fail "half of the dashboard patch applied"
+    return 0
 }
 test_config() {
     tree c
@@ -48,7 +97,7 @@ test_config() {
     cp "$PX_CONFIG" "$OUT"
 }
 pids=""
-[ $# -gt 3 ] && shift 3 || set -- test_install test_unknown_version test_config
+[ $# -gt 3 ] && shift 3 || set -- test_install test_unknown_version test_update test_unknown_ui test_config
 for t in "$@"; do ( "$t" ) & pids="$pids $!"; done
 rc=0; for p in $pids; do wait "$p" || rc=1; done
 [ "$rc" = 0 ] && echo PASS || echo FAILED
