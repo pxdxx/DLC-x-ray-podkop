@@ -192,6 +192,7 @@ px_start() {
 }
 
 px_stop() {
-    [ -x "$PX_SERVICE" ] && "$PX_SERVICE" stop
+    # procd complains on stderr when the service was not running
+    [ -x "$PX_SERVICE" ] && "$PX_SERVICE" stop 2> /dev/null
     return 0
 }
